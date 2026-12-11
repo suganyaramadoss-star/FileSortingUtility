@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ContentSort — File Explorer Organizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">CS</div>
+      <div>
+        <h1>ContentSort</h1>
+        <p class="subtitle">100% Offline • Explorer View • Folder &amp; Filename First → Content Fallback</p>
+      </div>
+    </div>
+    <nav class="stepper" aria-label="Workflow steps">
+      <button class="step-btn active" data-step="setup">1. Select Folders</button>
+      <button class="step-btn" data-step="review" id="nav-review" disabled>2. Explorer Compare</button>
+      <button class="step-btn" data-step="apply" id="nav-apply" disabled>3. Dry-Run &amp; Apply</button>
+      <button class="step-btn" data-step="history">4. History &amp; Undo</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- STEP 1: SETUP -->
+    <section id="view-setup" class="view active">
+      <div class="grid-two">
+        <div class="card">
+          <h2>Source Folders to Scan</h2>
+          <p class="muted">Pick one or more folders on your PC. All files inside are scanned with no cap. System folders, <code>node_modules</code>, and <code>.git</code> are safely skipped.</p>
+
+          <div class="preset-bar">
+            <span class="label-sm">Quick Add:</span>
+            <div id="preset-chips" class="chips"></div>
+          </div>
+
+          <div class="input-row">
+            <input type="text" id="source-input" placeholder="e.g. C:\Users\Admin\Documents\Study" />
+            <button class="btn secondary" id="btn-add-source">Add Path</button>
+            <button class="btn secondary" id="btn-browse-source">Browse…</button>
+          </div>
+
+          <ul id="source-list" class="path-list"></ul>
+        </div>
+
+        <div class="card">
+          <h2>Organization &amp; Analysis Options</h2>
+          <p class="muted">Reuses existing folder names wherever possible and only creates new folders when needed.</p>
+
+          <div class="field">
+            <span>Where to Organize</span>
+            <div class="segmented-box">
+              <label class="checkbox-row">
+                <input type="radio" name="place-mode" value="in_place" checked />
+                <span><strong>Reorganize In-Place</strong> inside the scanned source folder</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="radio" name="place-mode" value="separate" />
+                <span>Organize into a separate destination folder</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field hidden" id="dest-field-wrap">
+            <span>Separate Destination Folder</span>
+            <div class="input-row">
+              <input type="text" id="dest-input" placeholder="e.g. C:\Users\Admin\Organized" />
+              <button class="btn secondary" id="btn-browse-dest">Browse…</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>Analysis Mode</span>
+            <div class="segmented-box">
+              <label class="checkbox-row">
+                <input type="radio" name="analysis-mode" value="smart_tiered" checked />
+                <span><strong>Smart Tiered (Recommended):</strong> Folder &amp; filename first → read content only when needed</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="radio" name="analysis-mode" value="deep_content" />
+                <span>Always inspect file contents for every file</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="options-grid">
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-recursive" checked />
+              <span>Include all subfolders</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-dups" checked />
+              <span>Detect exact duplicates</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-use-profile" checked />
+              <span>Apply saved organization rules if available for these folders</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-hidden" />
+              <span>Include hidden dot-files</span>
+            </label>
+            <label class="field inline">
+              <span>Optional scan cap (blank = unlimited)</span>
+              <input type="number" id="opt-max-files" placeholder="Unlimited" min="1" />
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <button class="btn primary lg" id="btn-start-scan">Scan &amp; Preview in Explorer</button>
+          </div>
+
+          <div id="scan-progress" class="progress-box hidden">
+            <div class="progress-header">
+              <span id="scan-status-text">Scanning…</span>
+              <span id="scan-count-text">0 files</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
+          </div>
+          <div id="setup-error" class="alert error hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: FILE EXPLORER COMPARISON -->
+    <section id="view-review" class="view">
+      <div id="scan-warnings" class="alert warn hidden"></div>
+
+      <!-- Compact Strategy + Action Header -->
+      <div class="card strategy-banner">
+        <div class="strategy-head">
+          <div class="strategy-summary">
+            <div class="compact-stats" id="review-stats"></div>
+            <p id="strategy-reason" class="muted sm"></p>
+          </div>
+          <button class="btn primary lg" id="btn-go-apply">Verify &amp; Dry-Run →</button>
+        </div>
+        <div class="strategy-cards" id="strategy-cards"></div>
+      </div>
+
+      <!-- Explorer Toolbar -->
+      <div class="explorer-toolbar card">
+        <div class="toolbar-left">
+          <input type="text" id="search-filter" placeholder="🔍 Filter by filename or folder…" />
+          <label class="checkbox-row compact">
+            <input type="checkbox" id="moves-only-filter" />
+            <span>Moving files only</span>
+          </label>
+          <label class="checkbox-row compact">
+            <input type="checkbox" id="dup-only-filter" />
+            <span>Duplicates only</span>
+          </label>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn secondary sm" id="btn-save-profile" title="Save your strategy, renamed folders, and file overrides for future scans">💾 Save Rules as Profile</button>
+          <button class="btn secondary sm" id="btn-expand-all">Expand All</button>
+          <button class="btn secondary sm" id="btn-collapse-all">Collapse All</button>
+          <button class="btn secondary sm" id="btn-approve-all">Check All</button>
+          <button class="btn secondary sm" id="btn-uncheck-dups">Uncheck Duplicates</button>
+        </div>
+      </div>
+
+      <!-- Dual File Explorer Panes -->
+      <div class="explorer-grid">
+        <section class="card explorer-pane">
+          <div class="explorer-header">
+            <div>
+              <h3>📂 Current Organization</h3>
+              <div class="muted sm" id="current-root-label">Before</div>
+            </div>
+            <span class="badge info" id="current-total-badge">0 files</span>
+          </div>
+          <div id="current-explorer" class="explorer-tree"></div>
+        </section>
+
+        <section class="card explorer-pane">
+          <div class="explorer-header">
+            <div>
+              <h3>✨ Suggested New Organization</h3>
+              <div class="muted sm">Check/uncheck files or folders • Click ✎ to rename</div>
+            </div>
+            <span class="badge ok" id="suggested-total-badge">0 approved</span>
+          </div>
+          <div id="suggested-explorer" class="explorer-tree"></div>
+        </section>
+      </div>
+
+      <!-- Compact Selected File Details Bar -->
+      <div class="card detail-bar" id="detail-bar">
+        <div id="inspector-empty" class="muted sm">
+          Click any file in either Explorer tree to inspect why it was grouped there, view its content snippet, or move it to a different folder.
+        </div>
+        <div id="inspector-body" class="detail-grid hidden">
+          <div class="detail-main">
+            <div class="detail-title-row">
+              <span id="insp-icon" class="file-icon lg"></span>
+              <div>
+                <div class="inspector-title" id="insp-name"></div>
+                <div class="detail-move-line" id="insp-move-line"></div>
+              </div>
+              <div class="badge-row" id="insp-badges"></div>
+            </div>
+            <p id="insp-reason" class="insp-box"></p>
+            <pre id="insp-snippet" class="snippet-box"></pre>
+          </div>
+          <div class="detail-edit">
+            <label>Move This File to Another Folder</label>
+            <input type="text" id="insp-cat" placeholder="Top folder (e.g. Question papers)" />
+            <input type="text" id="insp-sub" placeholder="Subfolder (e.g. Physics)" />
+            <button class="btn primary sm" id="btn-save-insp-group">Update Folder</button>
+            <div class="insp-section">
+              <label>Keywords</label>
+              <div id="insp-keywords" class="chips"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 3: DRY-RUN & APPLY -->
+    <section id="view-apply" class="view">
+      <div class="card">
+        <h2>Dry-Run Preview &amp; Execution</h2>
+        <p class="muted">Confirm how files will be reorganized. An Undo log is saved automatically for every run.</p>
+
+        <div class="apply-controls">
+          <div class="control-group">
+            <label>Operation Mode</label>
+            <div class="segmented">
+              <label><input type="radio" name="exec-mode" value="move" checked /> Move / Reorganize Files</label>
+              <label><input type="radio" name="exec-mode" value="copy" /> Copy Files (keep originals)</label>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label>If Target File Exists</label>
+            <select id="conflict-policy">
+              <option value="rename">Auto-rename (e.g. file (1).pdf)</option>
+              <option value="skip">Skip conflicting files</option>
+              <option value="overwrite">Overwrite existing files</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label>Folder Cleanup &amp; Learning</label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-cleanup-empty" checked />
+              <span>Remove empty folders left behind after moving</span>
+            </label>
+            <label class="checkbox-row" style="margin-top:6px;">
+              <input type="checkbox" id="opt-save-profile" checked />
+              <span>Save verified folder choices as a reusable profile</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button class="btn secondary" id="btn-run-dry">Refresh Preview</button>
+          <button class="btn primary lg" id="btn-execute-plan" disabled>Confirm &amp; Execute Reorganization</button>
+        </div>
+
+        <div id="dry-summary" class="compact-stats" style="margin-top:14px;"></div>
+        <div id="exec-result" class="alert success hidden"></div>
+
+        <div class="table-wrap max-h">
+          <table class="file-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>File</th>
+                <th>From Folder</th>
+                <th>New Folder</th>
+              </tr>
+            </thead>
+            <tbody id="dry-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4: HISTORY & UNDO -->
+    <section id="view-history" class="view">
+      <div class="card">
+        <div class="pane-head">
+          <div>
+            <h2>Reorganization History &amp; Undo</h2>
+            <p class="muted">Roll back any previous Move or Copy run to restore files to their original folders.</p>
+          </div>
+          <button class="btn secondary sm" id="btn-refresh-runs">Refresh</button>
+        </div>
+        <div id="history-alert" class="alert hidden"></div>
+        <div id="runs-list" class="runs-list"></div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <div class="pane-head">
+          <div>
+            <h2>Saved Organization Profiles (Learned Rules)</h2>
+            <p class="muted">Stored strategy preferences, folder renames, and learned file/keyword rules applied automatically on future scans.</p>
+          </div>
+          <button class="btn secondary sm" id="btn-refresh-profiles">Refresh</button>
+        </div>
+        <div id="profiles-list" class="runs-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOLDER BROWSER MODAL -->
+  <div id="folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-title">Select Folder</h3>
+        <button class="btn secondary sm" id="btn-modal-close">✕</button>
+      </div>
+      <div class="modal-shortcuts">
+        <button class="chip" id="btn-modal-drives">💻 Drives</button>
+        <div id="modal-shortcut-chips" class="chips"></div>
+      </div>
+      <div class="input-row">
+        <button class="btn secondary sm" id="btn-modal-up" title="Parent folder">⬆ Up</button>
+        <input type="text" id="modal-path-input" placeholder="Enter folder path or pick below…" />
+        <button class="btn secondary sm" id="btn-modal-go">Go</button>
+      </div>
+      <div id="modal-error" class="alert error hidden"></div>
+      <div id="modal-dir-list" class="modal-dir-list"></div>
+      <div class="modal-foot">
+        <button class="btn secondary sm" id="btn-modal-mkdir">+ New Folder</button>
+        <div class="modal-foot-right">
+          <button class="btn secondary" id="btn-modal-cancel">Cancel</button>
+          <button class="btn primary" id="btn-modal-select">Use Current Folder</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
